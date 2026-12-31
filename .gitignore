@@ -9,3 +9,10 @@ desktop.ini
 # Optional local Node/tooling if added later
 node_modules/
 dist/
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+*.apk
