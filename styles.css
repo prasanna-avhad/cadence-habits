@@ -3368,6 +3368,158 @@ button:focus-visible {
   color: var(--ink-primary);
 }
 
+/* ---------- App Updates (OTA) Card & Nav Dot ---------- */
+
+.nav-item {
+  position: relative;
+}
+
+.nav-item.has-update::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: calc(50% - 14px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sun-accent);
+  box-shadow: 0 0 0 2px var(--bg-paper);
+}
+
+.update-card {
+  background: var(--bg-card);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
+  padding: 16px 18px;
+  margin-bottom: 10px;
+}
+
+.update-card.has-update {
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFF9EA 100%);
+  border-color: rgba(232, 168, 56, 0.42);
+}
+
+.update-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.update-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.update-sub {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.update-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-recessed);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.update-badge.available {
+  background: var(--bg-soft-gold);
+  color: var(--sun-deep);
+}
+
+.update-badge.uptodate {
+  background: var(--bg-soft-sage);
+  color: #365F46;
+}
+
+.update-badge.error {
+  background: #FCEEEB;
+  color: #B44D3D;
+}
+
+.update-release-box {
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(232, 168, 56, 0.25);
+}
+
+.update-release-title {
+  font-family: var(--font-serif);
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--ink-primary);
+  margin: 0 0 4px;
+}
+
+.update-release-notes {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.44;
+  margin: 0 0 11px;
+}
+
+.update-status-msg {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin: 10px 0 0;
+  line-height: 1.4;
+}
+
+.update-status-msg.is-error {
+  color: #B44D3D;
+}
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 13px;
+}
+
+.update-actions .btn-secondary {
+  flex: 1;
+  padding: 9px 14px;
+  font-size: 13px;
+}
+
+.update-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.update-apk-link {
+  font-size: 12.2px;
+  font-weight: 600;
+  color: var(--sun-deep);
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 8px 6px;
+}
+
+.update-url-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.update-url-input {
+  font-size: 12.5px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: var(--bg-paper);
+}
+
 /* ---------- Modal Bottom Sheets ---------- */
 
 .sheet-backdrop {
