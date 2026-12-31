@@ -1,11 +1,12 @@
-const CACHE_NAME = 'cadence-habits-v2';
+const CACHE_NAME = 'cadence-habits-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.json',
-  './icon.svg'
+  './icon.svg',
+  './version.json'
 ];
 
 self.addEventListener('install', (event) => {
