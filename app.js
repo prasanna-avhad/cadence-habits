@@ -259,7 +259,9 @@
         haptics: true,
         reviewDay: 'Sunday',
         reminderTime: '08:00',
-        googleClientId: ''
+        googleClientId: '',
+        updateUrl: 'https://prasanna-avhad.github.io/cadence-habits/',
+        autoCheckUpdates: true
       },
       profile: {
         signedIn: false,
@@ -308,7 +310,9 @@
           haptics: parsed.settings && typeof parsed.settings.haptics === 'boolean' ? parsed.settings.haptics : true,
           reviewDay: (parsed.settings && parsed.settings.reviewDay) || 'Sunday',
           reminderTime: (parsed.settings && parsed.settings.reminderTime) || '08:00',
-          googleClientId: (parsed.settings && parsed.settings.googleClientId) || ''
+          googleClientId: (parsed.settings && parsed.settings.googleClientId) || '',
+          updateUrl: (parsed.settings && parsed.settings.updateUrl) || 'https://prasanna-avhad.github.io/cadence-habits/',
+          autoCheckUpdates: parsed.settings && typeof parsed.settings.autoCheckUpdates === 'boolean' ? parsed.settings.autoCheckUpdates : true
         },
         profile: {
           ...defaultProfile(),
@@ -329,6 +333,166 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       showToast('Could not save locally (storage full).');
+    }
+  }
+
+  const APP_VERSION = '1.2.0';
+  const APP_BUILD = 2;
+  const OTA_META_KEY = 'cadence_ota_meta_v1';
+
+  let updateState = {
+    status: 'idle', // 'idle' | 'checking' | 'uptodate' | 'available' | 'downloading' | 'error'
+    message: '',
+    lastChecked: '',
+    pending: null
+  };
+
+  function getActiveVersionInfo() {
+    try {
+      if (window.CadenceNative && typeof window.CadenceNative.getInstalledVersion === 'function') {
+        const raw = window.CadenceNative.getInstalledVersion();
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.version) return { version: parsed.version, build: Number(parsed.build) || 0, source: 'apk-ota' };
+        }
+      }
+      const saved = localStorage.getItem(OTA_META_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.version && Number(parsed.build) >= APP_BUILD) {
+          return { version: parsed.version, build: Number(parsed.build) || APP_BUILD, source: 'pwa-ota' };
+        }
+      }
+    } catch {}
+    return { version: APP_VERSION, build: APP_BUILD, source: window.CadenceNative ? 'apk-bundled' : 'web' };
+  }
+
+  function normalizeUpdateBaseUrl(rawUrl) {
+    const cleaned = String(rawUrl || '').trim().replace(/\/+$/, '');
+    return cleaned || 'https://prasanna-avhad.github.io/cadence-habits';
+  }
+
+  function compareVersions(remote, local) {
+    const rb = Number(remote.build) || 0;
+    const lb = Number(local.build) || 0;
+    if (rb !== lb) return rb > lb;
+    const rp = String(remote.version || '0').split('.').map(Number);
+    const lp = String(local.version || '0').split('.').map(Number);
+    for (let i = 0; i < Math.max(rp.length, lp.length); i++) {
+      const a = rp[i] || 0;
+      const b = lp[i] || 0;
+      if (a !== b) return a > b;
+    }
+    return false;
+  }
+
+  function updateNavDot() {
+    const profileNav = document.querySelector('.nav-item[data-tab="profile"]');
+    if (!profileNav) return;
+    profileNav.classList.toggle('has-update', Boolean(updateState.pending));
+  }
+
+  async function checkForUpdates(silent = false) {
+    const baseUrl = normalizeUpdateBaseUrl(state.settings.updateUrl);
+    updateState.status = 'checking';
+    updateState.message = 'Checking update server…';
+    if (!silent && activeTab === 'profile') renderProfile();
+
+    try {
+      const res = await fetch(`${baseUrl}/version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) {
+        throw new Error(res.status === 404 ? 'No version.json published at Update URL yet.' : `Server returned HTTP ${res.status}`);
+      }
+      const remote = await res.json();
+      const local = getActiveVersionInfo();
+      const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      updateState.lastChecked = nowTime;
+
+      if (compareVersions(remote, local)) {
+        updateState.status = 'available';
+        updateState.pending = remote;
+        updateState.message = `v${remote.version} (Build ${remote.build}) is ready to install.`;
+        updateNavDot();
+        if (!silent) showToast(`Update v${remote.version} available!`);
+      } else {
+        updateState.status = 'uptodate';
+        updateState.pending = null;
+        updateState.message = `You're on the latest version (v${local.version}).`;
+        updateNavDot();
+        if (!silent) showToast('Cadence is up to date');
+      }
+    } catch (err) {
+      updateState.status = 'error';
+      const rawMsg = err && err.message ? err.message : '';
+      if (!navigator.onLine) {
+        updateState.message = 'Offline — connect to the internet to check for updates.';
+      } else if (/failed to fetch|networkerror|load failed/i.test(rawMsg)) {
+        updateState.message = 'Could not reach update source yet. Make sure GitHub Pages (or your Update URL) is live.';
+      } else {
+        updateState.message = rawMsg || 'Could not reach update source.';
+      }
+      if (!silent) showToast('Could not reach update source');
+    }
+
+    if (activeTab === 'profile') renderProfile();
+  }
+
+  async function applyOtaUpdate() {
+    const remote = updateState.pending;
+    if (!remote) return;
+    const baseUrl = normalizeUpdateBaseUrl(state.settings.updateUrl);
+    const files = Array.isArray(remote.files) && remote.files.length
+      ? remote.files
+      : ['index.html', 'styles.css', 'app.js', 'manifest.json', 'icon.svg', 'sw.js'];
+
+    updateState.status = 'downloading';
+    updateState.message = `Downloading v${remote.version} (${files.length} files)…`;
+    if (activeTab === 'profile') renderProfile();
+
+    try {
+      // Native Android APK atomic OTA update (preserves 100% of localStorage!)
+      if (window.CadenceNative && typeof window.CadenceNative.downloadUpdate === 'function') {
+        const resultRaw = window.CadenceNative.downloadUpdate(baseUrl, JSON.stringify(remote));
+        const resObj = JSON.parse(resultRaw || '{}');
+        if (!resObj.ok) throw new Error(resObj.error || 'Native update failed');
+        updateState.pending = null;
+        updateNavDot();
+        showToast(`Updated to v${remote.version}! Reloading…`);
+        setTimeout(() => location.reload(), 650);
+        return;
+      }
+
+      // Browser / PWA OTA update via Cache API
+      const cache = ('caches' in window) ? await caches.open('cadence-habits-ota') : null;
+      for (const file of files) {
+        const resp = await fetch(`${baseUrl}/${file}?t=${Date.now()}`, { cache: 'reload' });
+        if (!resp.ok) throw new Error(`Failed to fetch ${file}`);
+        if (cache) {
+          await cache.put(`./${file}`, resp.clone());
+        }
+      }
+      localStorage.setItem(OTA_META_KEY, JSON.stringify({
+        version: remote.version,
+        build: remote.build,
+        updatedAt: getTodayISO()
+      }));
+      if (navigator.serviceWorker) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+      updateState.pending = null;
+      updateNavDot();
+      showToast(`Updated to v${remote.version}! Reloading…`);
+      setTimeout(() => {
+        const nextUrl = new URL(location.href);
+        nextUrl.searchParams.set('v', String(remote.build || Date.now()));
+        location.replace(nextUrl.toString());
+      }, 650);
+    } catch (err) {
+      updateState.status = 'error';
+      updateState.message = `Update failed: ${err && err.message ? err.message : 'Please try again.'}`;
+      if (activeTab === 'profile') renderProfile();
+      showToast('Update failed');
     }
   }
 
@@ -2035,6 +2199,86 @@
         </div>
       </div>
 
+      <!-- App Updates (Over-The-Air, No APK Reinstall Needed) -->
+      <p class="profile-section-label">App Updates</p>
+      ${(() => {
+        const activeVer = getActiveVersionInfo();
+        const isApk = Boolean(window.CadenceNative);
+        const isBusy = updateState.status === 'checking' || updateState.status === 'downloading';
+        const badgeCls = updateState.status === 'available' ? 'available' : updateState.status === 'uptodate' ? 'uptodate' : updateState.status === 'error' ? 'error' : '';
+        const badgeText = updateState.status === 'available'
+          ? `v${updateState.pending.version} ready`
+          : updateState.status === 'uptodate'
+            ? 'Up to date'
+            : updateState.status === 'checking'
+              ? 'Checking…'
+              : updateState.status === 'downloading'
+                ? 'Updating…'
+                : `v${activeVer.version}`;
+
+        return `
+          <div class="update-card ${updateState.status === 'available' ? 'has-update' : ''}">
+            <div class="update-head">
+              <div>
+                <div class="update-title">Cadence ${isApk ? 'Android App' : 'Web App'}</div>
+                <div class="update-sub">v${escapeHtml(activeVer.version)} · Build ${activeVer.build}${activeVer.source === 'apk-ota' ? ' (Live OTA)' : ''}</div>
+              </div>
+              <span class="update-badge ${badgeCls}">${escapeHtml(badgeText)}</span>
+            </div>
+
+            ${updateState.status === 'available' && updateState.pending ? `
+              <div class="update-release-box">
+                <div class="update-release-title">New version v${escapeHtml(updateState.pending.version)} available</div>
+                <p class="update-release-notes">${escapeHtml(updateState.pending.notes || 'Bug fixes and improvements.')}</p>
+                <button type="button" class="btn-primary btn-full" id="installOtaBtn" style="padding:10px 14px;font-size:13.5px;">
+                  Update now (no APK needed)
+                </button>
+              </div>
+            ` : ''}
+
+            ${updateState.message ? `<p class="update-status-msg ${updateState.status === 'error' ? 'is-error' : ''}">${escapeHtml(updateState.message)}${updateState.lastChecked ? ` · ${escapeHtml(updateState.lastChecked)}` : ''}</p>` : ''}
+
+            <div class="update-actions">
+              <button type="button" class="btn-secondary" id="checkUpdateBtn" ${isBusy ? 'disabled' : ''}>
+                ${isBusy ? 'Working…' : 'Check for updates'}
+              </button>
+              <a class="update-apk-link" href="https://github.com/prasanna-avhad/cadence-habits/releases/latest" target="_blank" rel="noopener">
+                Latest APK ↗
+              </a>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <div class="settings-row">
+              <div>
+                <div class="settings-title">Auto-check on launch</div>
+                <div class="settings-desc">Notify silently when a new version ships</div>
+              </div>
+              <label class="toggle">
+                <input type="checkbox" id="autoUpdateToggle" ${state.settings.autoCheckUpdates ? 'checked' : ''} />
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+
+            <div class="settings-row update-url-row">
+              <label class="settings-title" for="updateUrlInput" style="font-size:13px;">Update source URL</label>
+              <input class="text-input update-url-input" id="updateUrlInput" type="url" value="${escapeHtml(state.settings.updateUrl || '')}" placeholder="https://prasanna-avhad.github.io/cadence-habits/" />
+              <div class="settings-desc">Any static host serving <code>version.json</code> (GitHub Pages, Netlify, Cloudflare, or LAN).</div>
+            </div>
+
+            ${isApk && activeVer.source === 'apk-ota' ? `
+              <button class="settings-row settings-row-clickable" type="button" id="resetOtaBtn">
+                <div>
+                  <div class="settings-title">Reset to bundled version</div>
+                  <div class="settings-desc">Rolls back live OTA files to the APK built-in copy</div>
+                </div>
+                <span style="color:var(--ink-muted);font-size:18px;">›</span>
+              </button>
+            ` : ''}
+          </div>
+        `;
+      })()}
+
       <!-- Data & Backup -->
       <p class="profile-section-label">Data & Backup</p>
       <div class="settings-group">
@@ -2830,6 +3074,26 @@
       return;
     }
 
+    // App Updates (OTA) buttons
+    if (target.closest('#checkUpdateBtn')) {
+      checkForUpdates(false);
+      return;
+    }
+    if (target.closest('#installOtaBtn')) {
+      applyOtaUpdate();
+      return;
+    }
+    if (target.closest('#resetOtaBtn')) {
+      if (confirm('Roll back to the version originally bundled in this APK? Your habits and tasks stay untouched.')) {
+        if (window.CadenceNative && typeof window.CadenceNative.resetOta === 'function') {
+          window.CadenceNative.resetOta();
+          showToast('Resetting to bundled version…');
+          setTimeout(() => location.reload(), 500);
+        }
+      }
+      return;
+    }
+
     // Settings buttons
     if (target.closest('#exportBtn')) {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
@@ -3099,6 +3363,13 @@
       state.settings.haptics = e.target.checked;
       saveState();
       if (state.settings.haptics) haptic(12);
+    } else if (e.target.id === 'autoUpdateToggle') {
+      state.settings.autoCheckUpdates = e.target.checked;
+      saveState();
+    } else if (e.target.id === 'updateUrlInput') {
+      state.settings.updateUrl = e.target.value.trim() || 'https://prasanna-avhad.github.io/cadence-habits/';
+      saveState();
+      showToast('Update source saved');
     } else if (e.target.id === 'avatarFileInput' && e.target.files[0]) {
       const file = e.target.files[0];
       const reader = new FileReader();
@@ -3377,4 +3648,7 @@
   /* ---------- Init ---------- */
   updateLandingVisibility();
   renderActiveView();
+  if (state.settings.autoCheckUpdates && navigator.onLine && location.protocol.startsWith('http')) {
+    setTimeout(() => checkForUpdates(true), 2500);
+  }
 })();
