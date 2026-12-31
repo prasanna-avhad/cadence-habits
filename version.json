@@ -1,0 +1,16 @@
+{
+  "version": "1.2.0",
+  "build": 2,
+  "releasedAt": "2026-12-31",
+  "channel": "stable",
+  "notes": "Added App Updates (OTA) in Profile, Google Sign-In landing page, swipe/long-press gestures, and 6-horizon Review analytics.",
+  "files": [
+    "index.html",
+    "styles.css",
+    "app.js",
+    "manifest.json",
+    "icon.svg",
+    "sw.js"
+  ],
+  "repo": "prasanna-avhad/cadence-habits"
+}
